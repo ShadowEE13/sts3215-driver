@@ -38,7 +38,7 @@ extern "C" {
  *
  * 注意：截斷是靜默的，呼叫者不會知道指令被改過。這只是最後一道防線，
  * 不是安全機制——超出範圍的指令必須在呼叫本函式「之前」由安全層擋下並回報
- * （week06-08-plan 驗收 B 之後的「已知限制」）。
+ * （docs/lab-log/week06-08-plan.md 驗收 B 之後的「已知限制」）。
  */
 uint16_t sts_sm_encode(int32_t value, unsigned sign_bit);
 

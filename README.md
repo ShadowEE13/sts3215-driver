@@ -120,7 +120,7 @@ Protocol 與 Device 兩層之後要搬上 MCU，因此全程採 MCU 友善寫法
 | 10–11 | 故障注入的驅動側測試、SYNC READ / SYNC WRITE 驅動側 | 6、7 |
 | — | `src/hal_win32.c`、真機 bring-up | 以上全部 |
 
-**下學期從這裡接**：[`docs/week06-08-plan.md`](docs/week06-08-plan.md) 步驟 6。演算法（`docs/LeRobot-notes.md` 第 5 節）、測資（驗收 C 的五項）、模擬器與故障注入都已就緒。驗收 D 只證明驅動與模擬器彼此同意，不能取代 A / B / C。
+**下學期從這裡接**：[`docs/lab-log/week06-08-plan.md`](docs/lab-log/week06-08-plan.md) 步驟 6。演算法（`docs/LeRobot-notes.md` 第 5 節）、測資（驗收 C 的五項）、模擬器與故障注入都已就緒。驗收 D 只證明驅動與模擬器彼此同意，不能取代 A / B / C。
 
 時程與決策紀錄見 [`docs/schedule.md`](docs/schedule.md) 與 [`docs/lab-log/week10.md`](docs/lab-log/week10.md) 第三節。
 

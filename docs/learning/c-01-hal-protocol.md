@@ -98,7 +98,7 @@ Protocol 層光看 bytes 分不出來。只有 HAL 知道「我剛送出了什�
 
 ## 六、反向驗證（mutation testing）
 
-**在哪裡**：`week06-08-plan.md` 驗收 B；`lab-log/week09a.md` 第三節
+**在哪裡**：`../lab-log/week06-08-plan.md` 驗收 B；`../lab-log/week09a.md` 第三節
 
 **重點**：一個永遠不會失敗的測試，什麼也證明不了。故意把 checksum 改成最擔心的那種錯（連 `FF FF` 一起加），驗收 B 有 4 項失敗，證明測試對這類錯誤有鑑別力。這個做法的名稱是 **mutation testing**。
 

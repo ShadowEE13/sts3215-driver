@@ -142,8 +142,18 @@ Miniforge Prompt（`conda activate lerobot`）。
 
   工具預設不覆寫原檔，而且剝完會重新開檔驗證所有關聯都指得到，驗不過就不產出。
 
-- **`ppt/` 的資料夾一律 `weekNN` 小寫補零**，與 `docs/lab-log/weekNN.md` 一致。
-  用 `Week5` / `Week12` 會讓 `Week12` 排在 `Week5` 前面
+- **`ppt/` 一律 `weekNN` 小寫補零，檔名用 ASCII**：
+  `ppt/week05/week05-report.pptx`、`week05-speaker-notes.md`。
+
+  補零是因為 `Week12` 會排在 `Week5` 前面；用 ASCII 是因為中文檔名在 URL 裡會被
+  百分號編碼，`git ls-files` 也會把整個路徑加引號輸出（`"ppt/...`），在腳本裡
+  處理起來多一層麻煩。這個 repo 會公開，檔名越單純越好。
+
+- **移動或改名檔案後跑 `python tools/check_links.py`**。本 repo 的交互參照有兩種：
+  真正的 markdown 連結（約 20 個），以及反引號裡的檔名（上百個，散文式引用）。
+  前者壞掉是 404，後者壞掉不會有任何徵兆，讀者只是找不到。檢查器兩種都查，
+  並把 `docs/lab-log/` 底下的另外歸類——依 C-23 lab log 不回頭改寫，裡面指向舊路徑
+  是預期行為
 
 - **新增檔案或資料夾時避開 `capstone`、`project`、`nycu` 這類字樣**。這個 repo 會跟著
   進履歷與面試，`sts3215-driver` 讀起來是一個驅動程式，`nycu-capstone-2026` 讀起來
