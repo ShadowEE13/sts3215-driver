@@ -127,6 +127,24 @@ Miniforge Prompt（`conda activate lerobot`）。
   理由：本專題至今抓到六處原廠文件的錯誤（F-02、F-15、F-16、F-17、F-22、F-26）。
   每一次都要能分辨「原廠是這樣寫的」和「我抄錯了」，兩邊混在一起就查不出來
 
+- **`ppt/` 的簡報 commit 前先剝字型**：
+
+  ```
+  python tools/strip_pptx_fonts.py ppt/week13/XXX.pptx --in-place
+  ```
+
+  Canva 匯出 pptx 時會把整套中文字型嵌進檔案，一份八頁的簡報因此從 3 MB 變成 25 MB。
+  pptx 是二進位檔，git 不做差分壓縮，每 commit 一次就是完整一份**永久**留在歷史裡——
+  之後刪檔也拿不回來。實測三份簡報剝掉後省 72–91%，媒體檔一個 byte 都沒動。
+
+  剝掉後在沒裝那套字型的電腦上會改用系統字型渲染。可以接受，因為 Canva 上的設計才是
+  母版（報告時用 Canva 投），repo 裡這份是存檔用的。
+
+  工具預設不覆寫原檔，而且剝完會重新開檔驗證所有關聯都指得到，驗不過就不產出。
+
+- **`ppt/` 的資料夾一律 `weekNN` 小寫補零**，與 `docs/lab-log/weekNN.md` 一致。
+  用 `Week5` / `Week12` 會讓 `Week12` 排在 `Week5` 前面
+
 - **新增檔案或資料夾時避開 `capstone`、`project`、`nycu` 這類字樣**。這個 repo 會跟著
   進履歷與面試，`sts3215-driver` 讀起來是一個驅動程式，`nycu-capstone-2026` 讀起來
   是一份作業。內容一樣，預期不同
