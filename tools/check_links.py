@@ -45,6 +45,8 @@ SPAN = re.compile(r"`([A-Za-z0-9_./-]+\.(?:md|py|c|h|json|csv|png|pptx|pdf))`")
 SKIP = ("http://", "https://", "mailto:", "#")
 # 依 .gitignore 不在版控，引用到是正常的
 IGNORED_DIRS = ("datasheet/", "literature/", "build/")
+# 佔位符不是真的檔名：weekNN.md、test_xxx.c 這類是在描述命名規則
+PLACEHOLDER = re.compile(r"NN|xxx|XXX|<[^>]+>")
 
 hard: list[str] = []  # 真的壞掉的連結（會讓本程式失敗）
 soft: list[str] = []  # 反引號參照找不到檔案（警告）
@@ -61,7 +63,11 @@ for f in files:
     historical = f.startswith("docs/lab-log/")
     here = os.path.dirname(f)
 
-    for m in LINK.finditer(text):
+    # [文字](路徑) 只有在 markdown 裡才是連結。程式碼的註解與 docstring 裡出現
+    # 這個形狀通常是在「說明語法」，不是在指向檔案——本檔自己的 docstring 就是
+    # 第一個受害者，它解釋語法時寫了範例，於是被自己判定為指向「路徑」這個檔案的
+    # 壞連結。一個永遠回報失敗的檢查器比沒有檢查器更糟，因為人會開始無視它。
+    for m in (LINK.finditer(text) if f.endswith(".md") else ()):
         target = m.group(1).split("#")[0].strip()
         if not target or target.startswith(SKIP):
             continue
@@ -72,6 +78,8 @@ for f in files:
     for m in SPAN.finditer(text):
         name = m.group(1)
         if name.startswith(IGNORED_DIRS):
+            continue
+        if PLACEHOLDER.search(name):
             continue
         if os.path.basename(name) in by_name:
             continue
