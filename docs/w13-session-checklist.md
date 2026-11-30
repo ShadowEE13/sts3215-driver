@@ -91,6 +91,15 @@ python tools/cadence.py --port COM_follower --leader-port COM_leader ^
 | 11 | `--condition D --label load` | 夾持物體或手臂伸直。**記下物重與姿勢**，寫進 `--note` |
 | 12 | `--condition C --label full-noretry --read-retries 0` | 跟 #10 **做一樣的動作** |
 
+**13.** `--port fake --condition C --label baseline --seconds 180`
+
+> **第五組對照，不碰硬體。** 它回答「這台電腦今天有多少抖動」。
+> **必須當天跑**，不能用之前乾跑的資料——對照組要與實驗組同一個機器狀態，隔天可能
+> 重開機、背景程式不同。排在最後是因為它不需要手臂，前面若超時這一組回家也能補，
+> 但補的那份嚴格來說已經不是同一天。
+>
+> 11/30 的乾跑基準供比對：`work` p50 2.619 ms、p99.9 2.841 ms、max 3.023 ms（F-69）。
+
 **#12 預期會提早中斷**（`ConnectionError`）。那不是失敗，是訊號——**記下中斷時的 tick 數與例外訊息**，那就是 C-45 的答案。
 
 > 若 #12 跑完 180 秒沒中斷，代表當天沒有壞封包，長尾可能也不會出現。
@@ -142,7 +151,7 @@ python tools/cadence.py --port COM_follower --leader-port COM_leader ^
 
 由先砍到最後才砍：
 
-1. 階段 4 的 #16 選做項目
+1. 階段 4 的 #16 選做項目（#13 的 fake 對照可移到回家補，但要在 JSON 的 note 註明不同天）
 2. V-30
 3. V-01（可惜，但它支撐的 F-36 敘事已經靠出廠快照成立）
 4. 條件 D 負載
