@@ -2,9 +2,19 @@
 
 對照目的：協定手冊說「應該怎樣」，LeRobot 說「實際上怎樣才會動」。寫 C 之前先把兩者的落差找出來。
 
-閱讀版本：
-- LeRobot：`huggingface/lerobot` main，commit `8c920c4`（2026-10-03）
-- Feetech 官方 Python SDK：`ftservo/FTServo_Python`（2026-09-29）。LeRobot 實際裝的是 PyPI 上的非官方版 `feetech-servo-sdk`，兩者大致相同，但 LeRobot 有 monkeypatch 修正它的 timeout bug
+**本檔混有兩個觀察版本，每節標明是哪一個。**
+
+| 標記 | 版本 | 日期 |
+|---|---|---|
+| **[v1]** | `8c920c4`，後端為 `scservo_sdk` | 2026-10-03 |
+| **[v2]** | `ba83e4cf` / 0.6.2，後端為 **rustypot**，本機實際安裝的版本 | 2026-11-03 起 |
+
+v1 的觀察有一部分已被 v2 推翻（F-30、F-31），**沒有標記 [v2] 的段落請先確認**。
+混版是因為前期讀的是 GitHub 上的 main，後來才發現本機裝的是不同版本（F-30）。
+
+Feetech 官方 Python SDK：`ftservo/FTServo_Python`（2026-09-29）。v1 時期 LeRobot 裝的是
+PyPI 上的非官方版 `feetech-servo-sdk`，並以 monkeypatch 修正它的 timeout bug；
+**v2 已完全不用它**。
 
 ---
 
@@ -14,28 +24,39 @@
 2. **手冊 RESET 範例的 checksum 印錯**：`FF FF 01 02 0A F6` 應為 `F2`。
 3. **負數不是二補數，是 sign-magnitude**。這是協定筆記原本沒寫、寫 C 最容易踩的坑（見 4.1）。
 4. **LeRobot 的鮑率對照表跟原廠不一致**，以原廠為準（見 4.2）。
-5. **LeRobot 遙操作迴圈不檢查馬達回報的錯誤**，這是你安全層可以補的缺口（見 8）。
+5. **LeRobot 讀得到馬達回報的狀態，但對警報不作為** [v2]。注意措辭：早期寫成「不檢查」
+   是錯的（F-31）。它會因「馬達拒絕讀取」而丟 `RuntimeError`，但過載之類的**警報狀態
+   不會讓它停**。你的安全層補的是「對警報採取行動」，不是「去讀它」（見 8）。
+6. **後端已從 `scservo_sdk` 換成 rustypot** [v2]（F-30）。第 2 節的呼叫鏈兩個版本都列。
 
 ---
 
 ## 2. 呼叫鏈：LeRobot 怎麼分層
 
+**[v2]（本機實際安裝的版本）**
+
 ```
-SOFollower / SOLeader          robots/so_follower/so_follower.py
+SO101Follower / SO101Leader    robots/so_follower/so_follower.py
   校正、安全限幅、遙操作迴圈       teleoperators/so_leader/so_leader.py
+  ※ 模組名稱 0.6.2 起泛化為 so_follower / so_leader，
+    SO101* 是指向 SOFollower / SOLeader 的別名（F-64）
         │
-FeetechMotorsBus               motors/feetech/feetech.py + tables.py
-  暫存器表、sign 編碼、型號差異
+FeetechMotorsBus               motors/feetech/feetech.py
         │
 SerialMotorsBus                motors/motors_bus.py
-  read / write / sync_read / sync_write、重試、正規化
+  read / write / sync_read / sync_write、正規化
+  逾時 default_timeout = 50 ms、重試次數由呼叫端給（F-65）
         │
-scservo_sdk.PacketHandler      protocol_packet_handler.py
-  組包、checksum、收包、timeout
-        │
-scservo_sdk.PortHandler        port_handler.py（pyserial）
-  開 port、讀寫 bytes、計時
+rustypot.Bus                   Rust 實作，不是 Python
+  組包、checksum、收包、timeout、重試
 ```
+
+**重試發生在 rustypot 內部**，Python 這層只是把 `num_retry` 傳下去。所以一次失敗的
+代價是序列埠逾時（50 ms），不是一次重送的時間——這是 F-59 長尾的頭號嫌犯（F-65）。
+
+**[v1]（已過時，保留供對照）**：最底下兩層原本是 `scservo_sdk.PacketHandler` 與
+`scservo_sdk.PortHandler`（pyserial）。F-30 之後整段被 rustypot 取代。
+`snapshot.py` 不依賴任何 SDK，所以這次更換一行都不用改（C-32 的設計決策在此得到驗證）。
 
 這個分層幾乎可以直接對應你的 C 驅動：
 
@@ -234,6 +255,34 @@ follower: sync_write("Goal_Position")     ← 6 顆一次寫，不等回應
 - PID 改成 P=16、I=0、D=32（覆蓋出廠值）
 - 夾爪額外保護：最大扭矩 500（50%）、保護電流 250、過載扭矩 25%
 
+**`connect()` 的完整順序與扭矩狀態** [v2]（F-67，直接影響安全）
+
+```
+follower.connect()
+  bus.connect()
+  （未校正時）calibrate()
+  cameras
+  configure()
+     with bus.torque_disabled():      ← 進入時關扭矩
+         configure_motors()           Return_Delay_Time=0、Acceleration=254
+         set_operating_mode("position")
+         寫 PID、夾爪保護
+     ← 離開 with 時 enable_torque()   ← 扭矩變成「開」
+```
+
+**三件事要記住**：
+
+1. **整條連線路徑完全沒有寫 `Goal_Position`。** 全專案只有 `send_action()` 與
+   `send_feedback()` 會寫它。
+2. **`torque_disabled()` 不是「還原」，是「強制開啟」。** 本體是
+   `disable → yield → finally: enable`，沒有記錄進來前的狀態。剛上電時扭矩本來是關的，
+   走完這段會變成開的。它的 docstring 寫「enabled **again**」，在這個情境下是誤導。
+3. **leader 刻意不一樣**：`leader.configure()` 用的是單純的 `disable_torque()`，
+   不是 context manager，所以 leader 結束時扭矩是**關的**——它要能用手移動。
+   同一個 bus 類別、兩種收尾，這個不對稱是設計，不是 bug。
+
+安全含意見 `verification-list.md` 的 V-29。
+
 **校正流程**
 1. 手臂擺到中間姿勢 → 寫 Homing_Offset，讓目前位置讀起來剛好是 2047
 2. 每個關節手動轉過完整範圍 → 記錄 min / max
@@ -252,11 +301,18 @@ LeRobot 的安全機制有三層：
 | 夾爪 | 扭矩、電流上限，防止夾住東西時燒掉 | `configure` |
 
 **LeRobot 沒做、你可以補的**：
-- `_sync_read`（`motors_bus.py` 1173 行）只檢查通訊結果，**沒有讀每顆馬達回應包裡的 error byte**。官方 SDK 其實有把 error 存起來（`GroupSyncRead.isAvailable()` 的第二個回傳值），只是 LeRobot 沒用。
-- 結果：遙操作中馬達過熱、過載，LeRobot 不會察覺。
+- **[v2，F-31 更正]** `sync_read` 拿得到每顆馬達的 status byte——rustypot 的
+  `sync_read_register_with_error` 回傳的是 `(value, status)` 成對的資料。LeRobot 只在
+  「馬達**拒絕**這次讀取」時丟 `RuntimeError`；**過載之類的警報狀態讀到了，但不會讓它停**
+  （原始碼 docstring 明載：「An alarm in a status, as an overload, does not raise」）。
+
+  **早期版本的筆記寫成「LeRobot 沒有讀 error byte」，那是錯的。** 差別很重要：
+  缺口不是「拿不到資訊」，而是「拿到了不作為」。報告裡寫錯方向，被問一句就站不住。
+- 結果仍然成立：遙操作中馬達過熱、過載，LeRobot 不會停下來。
 - `max_relative_target` 預設是 `None`，也就是**預設不開**。
 
-你的安全層若在控制迴圈中檢查 error byte、異常時安全停止，就是比 LeRobot 多出來、可以在報告裡明確寫出的貢獻。
+你的安全層的貢獻因此要這樣描述：**在控制迴圈中對警報狀態採取行動**（降速、安全停止、
+記錄），而不是「去讀 LeRobot 沒讀的東西」。
 
 ---
 
