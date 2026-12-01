@@ -38,6 +38,11 @@ make SAN=1 test  # ASan + UBSan
 Python 在 MSYS2 bash 裡不在 PATH 上，要跑 `tools/` 或 `pyctrl/` 的腳本改用
 Miniforge Prompt（`conda activate lerobot`）。
 
+**在 Miniforge Prompt 裡一律用 `python`，不要用 `py`**（F-71）。`py` 是 Windows 的
+版本啟動器，它查的是註冊的 Python 安裝，不看 `PATH`、也不管 conda 啟動了哪個環境——
+在 `(base)` 下執行 `py` 會拿到系統的 3.12.10 而不是 lerobot 環境的 3.12.16（F-50）。
+兩者版本號只差一位，測試照樣通過，但那不是第 5 步會 import lerobot 的那個直譯器。
+
 ---
 
 ## 3. C 的硬性規範（`src/`、`sim/`、`tests/`）
@@ -92,6 +97,12 @@ Miniforge Prompt（`conda activate lerobot`）。
 - 模擬器的 parser 刻意寫得簡單直白，不要「重用」驅動的 parser
 - **驗收用的封包一律逐 byte 照抄 `protocol-notes.md` 第 4 節**，寫成常數陣列。
   **不可**用受測程式碼產生預期值
+
+> **這條同樣適用於 `pyctrl/`。** 驗證接收端時，預期值要來自 `interface-spec.md` §2.3
+> 的範例封包與 CRC 檢查值，不能只拿 `sender_demo.py` 的輸出來比對——發送端與接收端
+> 若出自同一個來源，同一份誤解會在兩邊同時出現、互相吻合而不被發現。
+> `sender_demo.py` 可以由 AI 代寫（它是測試腳手架，不是交付物），前提是驗證的預期值
+> 來自規格。
 - 驗收順序：A（手冊 → 模擬器）→ B（驅動組包 vs 手冊）→ C（手冊回應 → 驅動解析）→
   D（驅動 ↔ 模擬器）。D 只證明兩邊彼此同意，不能取代 A/B/C
 - RESET 範例：手冊印 `F6`，正確為 `F2`（已驗證，驗算腳本見 `../tools/verify.py`），
