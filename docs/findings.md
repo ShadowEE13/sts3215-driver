@@ -15,6 +15,8 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 - lab log 依 C-23 不回頭改寫，本表不是副本而是索引
 - **新增 F / C 編號時，配號的同時就要寫進本表**
 - `tools/check_numbering.py` 會檢查「被引用但本表沒有」與「序列缺號」
+- **lab log 裡標為「待補」的項目若後來決定不做，改在本表的該列註明**，不回頭改 lab log
+  （C-23）。否則三個月後分不出「忘了做」與「決定不做」
 
 ---
 
@@ -46,7 +48,7 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | F-22 | 兩端時間戳的時鐘定義不一致，會使延遲量測失效（**已被 F-26 更正**） | week09a |
 | F-23 | LeRobot 在 Windows 上的兩個相容性問題 | week06 |
 | F-24 | 新版 LeRobot 把正規化從模型拆出，存成獨立的 processor 檔 | week06 |
-| F-25 | Diffusion policy 一次推論、分 8 步執行（action chunking） | week06 |
+| F-25 | Diffusion policy 一次推論、分 8 步執行（action chunking）。`week06.md` 標的兩項待補（`avg_max_reward`、`n_obs_steps`）**降級為下學期**：只有用到 policy 時才有意義 | week06 |
 | F-26 | `time.time_ns()` 和 `time.time()` 讀的是同一個時鐘，15.6 ms 是 Python 版本造成的（更正 F-22） | week09b |
 | F-27 | `magic` 的註解和位元組序互相矛盾 | week09b |
 | F-28 | 發送端重啟時，`seq` 規則會讓手臂一直鎖住 | week09b |
