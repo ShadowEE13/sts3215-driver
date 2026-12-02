@@ -160,6 +160,11 @@ Miniforge Prompt（`conda activate lerobot`）。
   百分號編碼，`git ls-files` 也會把整個路徑加引號輸出（`"ppt/...`），在腳本裡
   處理起來多一層麻煩。這個 repo 會公開，檔名越單純越好。
 
+- **新增 F / C / V 編號時，配號的同時就寫進索引**：F 與 C 進 `findings.md`，
+  V 進 `verification-list.md`。2026/12/02 的稽核發現十三個號沒做到這件事（見
+  `lab-log/week13.md` §4），而規則一直都在——失效是靜默的。跑
+  `python tools/check_numbering.py` 可以當場抓出來
+
 - **移動或改名檔案後跑 `python tools/check_links.py`**。本 repo 的交互參照有兩種：
   真正的 markdown 連結（約 20 個），以及反引號裡的檔名（上百個，散文式引用）。
   前者壞掉是 404，後者壞掉不會有任何徵兆，讀者只是找不到。檢查器兩種都查，
