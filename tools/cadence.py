@@ -82,7 +82,7 @@ from pathlib import Path
 
 import numpy as np
 
-SCRIPT_VERSION = "1.1 (2026-11-28：修正 LeRobot 0.6.2 的 import 路徑，新增 --read-retries)"
+SCRIPT_VERSION = "1.2 (2026-12-02：迴圈例外不再丟失資料)"
 
 COLUMNS = [
     "tick",
@@ -229,6 +229,7 @@ def run(devices, hz: float, seconds: float, temp_every_s: float):
     last_temp_ns = -temp_every_ns  # 讓第 0 個週期就記一次
     i = 0
     interrupted = False
+    aborted = None
 
     try:
         while i < capacity:
@@ -272,10 +273,19 @@ def run(devices, hz: float, seconds: float, temp_every_s: float):
         interrupted = True
         print(f"\n[info] 中斷，已記錄 {i} 個週期，仍會寫檔。", file=sys.stderr)
 
+    # 迴圈裡的例外一律接住再寫檔。--read-retries 0 時 sync_read 失敗會丟
+    # ConnectionError，而那一次正是 C-45 要判定的事件——若讓它竄出去，
+    # 整場最關鍵的資料會連同例外一起消失。例外的全文也記進 JSON：
+    # V-33 要靠它判斷失敗的粒度（訊息裡提到幾顆馬達）。
+    except Exception as exc:  # noqa: BLE001
+        aborted = f"{type(exc).__name__}: {exc}"
+        print(f"\n[info] 第 {i} 個週期丟出例外，已記錄的資料仍會寫檔：\n"
+              f"       {aborted}", file=sys.stderr)
+
     if i >= capacity:
         print(f"[warn] 達到預配置上限 {capacity}，提早結束。", file=sys.stderr)
 
-    return buf[:i], temp_log, interrupted
+    return buf[:i], temp_log, interrupted, aborted
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     print("開始（Ctrl-C 可提前結束，已記錄的資料仍會寫檔）\n")
 
     try:
-        data, temp_log, interrupted = run(
+        data, temp_log, interrupted, aborted = run(
             devices, args.hz, args.seconds, args.temp_every
         )
     finally:
@@ -400,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         "started": started.isoformat(),
         "wall_anchor_ns": wall_anchor_ns,
         "interrupted": interrupted,
+        "aborted": aborted,
         "condition": args.condition,
         "condition_desc": CONDITIONS[args.condition],
         "label": args.label,

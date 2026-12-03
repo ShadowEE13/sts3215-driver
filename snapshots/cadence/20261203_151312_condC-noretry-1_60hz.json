@@ -1,0 +1,240 @@
+{
+  "script": "cadence.py",
+  "script_version": "1.2 (2026-12-02：迴圈例外不再丟失資料)",
+  "git_rev": "c9cf9f0",
+  "started": "2026-12-03T15:13:12.735188+08:00",
+  "wall_anchor_ns": 1796281992735188800,
+  "interrupted": false,
+  "aborted": "ConnectionError: Failed to sync read 'Present_Position' from motor IDs [1, 2, 3, 4, 5, 6] after 1 tries. motor 6: Operation timed out",
+  "condition": "C",
+  "condition_desc": "六軸：正常遙控",
+  "label": "noretry-1",
+  "note": "",
+  "target_hz": 60.0,
+  "target_seconds": 180.0,
+  "temp_every_s": 10.0,
+  "read_retries": 0,
+  "ports": {
+    "follower": "COM17",
+    "leader": "COM16"
+  },
+  "ids": {
+    "follower": "my_follower",
+    "leader": "my_leader"
+  },
+  "fake": false,
+  "env": {
+    "python": "3.12.16",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "numpy": "2.2.6",
+    "lerobot": "0.6.2"
+  },
+  "clock": "time.perf_counter_ns() 量間隔；time.time_ns() 只取一次當錨點",
+  "columns": [
+    "tick",
+    "t_start_ns",
+    "observe_ns",
+    "teleop_ns",
+    "send_ns",
+    "work_ns",
+    "sleep_ns",
+    "temp_read"
+  ],
+  "summary": {
+    "ticks_total": 7195,
+    "ticks_used": 7183,
+    "ticks_with_temp_read": 12,
+    "observe_ns": {
+      "mean_ms": 1.8979,
+      "p50_ms": 1.9784,
+      "p90_ms": 2.3251,
+      "p99_ms": 2.5431,
+      "p99_9_ms": 2.7821,
+      "max_ms": 4.9282
+    },
+    "teleop_ns": {
+      "mean_ms": 1.7552,
+      "p50_ms": 1.8326,
+      "p90_ms": 2.1526,
+      "p99_ms": 2.3487,
+      "p99_9_ms": 2.6597,
+      "max_ms": 2.7985
+    },
+    "send_ns": {
+      "mean_ms": 0.9528,
+      "p50_ms": 1.0531,
+      "p90_ms": 1.2369,
+      "p99_ms": 1.44,
+      "p99_9_ms": 1.78,
+      "max_ms": 14.6334
+    },
+    "work_ns": {
+      "mean_ms": 4.6173,
+      "p50_ms": 4.9673,
+      "p90_ms": 5.5722,
+      "p99_ms": 5.9599,
+      "p99_9_ms": 6.4222,
+      "max_ms": 18.419
+    },
+    "sleep_ns": {
+      "mean_ms": 11.9894,
+      "p50_ms": 11.6639,
+      "p90_ms": 14.14,
+      "p99_ms": 14.7301,
+      "p99_9_ms": 14.9347,
+      "max_ms": 15.3619
+    },
+    "effective_hz": 59.909,
+    "tick_interval_ms": {
+      "p50": 16.6681,
+      "p99": 17.3982,
+      "max": 33.7637
+    }
+  },
+  "temperatures": [
+    {
+      "tick": 0,
+      "t_ns": 6300,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 600,
+      "t_ns": 10000893200,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 1200,
+      "t_ns": 20001276300,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 35,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 1801,
+      "t_ns": 30017634400,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 2402,
+      "t_ns": 40034218500,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 3003,
+      "t_ns": 50050789400,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 32,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 3604,
+      "t_ns": 60067640100,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 4205,
+      "t_ns": 70084120800,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 4805,
+      "t_ns": 80084276800,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 5406,
+      "t_ns": 90101045900,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 33,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 6007,
+      "t_ns": 100117523100,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 32,
+        "wrist_roll": 31,
+        "gripper": 34
+      }
+    },
+    {
+      "tick": 6608,
+      "t_ns": 110133793800,
+      "temps": {
+        "shoulder_pan": 32,
+        "shoulder_lift": 31,
+        "elbow_flex": 32,
+        "wrist_flex": 32,
+        "wrist_roll": 30,
+        "gripper": 34
+      }
+    }
+  ]
+}

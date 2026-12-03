@@ -46,6 +46,7 @@ class Run:
         self.retries = self.meta.get("read_retries")
         self.condition = self.meta.get("condition", "?")
         self.fake = self.meta.get("fake", "fake" in self.name)
+        self.aborted = self.meta.get("aborted")
         self.planned = self.meta.get("seconds")
 
     def tails(self, field: str = "teleop", factor: float = 5.0) -> np.ndarray:
@@ -90,7 +91,9 @@ def q2(runs: list[Run]) -> None:
         print(f"\n條件 {cond}")
         for lbl, r in (("retries=2", a), ("retries=0", b)):
             done = ""
-            if r.planned:
+            if r.aborted:
+                done = f"　⚠ 例外中斷"
+            elif r.planned:
                 expect = r.planned * (r.meta.get("hz") or 60)
                 if r.n < expect * 0.9:
                     done = f"　⚠ 提早結束（{r.n} / 約 {int(expect)} 個週期）"
@@ -105,6 +108,11 @@ def q2(runs: list[Run]) -> None:
             print("  → 假設不成立：關掉重試長尾照舊。嫌犯回到 Python 迴圈、USB 排程或 OS。")
         elif ta == 0:
             print("  → retries=2 這一組就沒有長尾，這次對照無效。")
+        for r in (a, b):
+            if r.aborted:
+                print(f"\n  {r.name} 的例外全文：\n    {r.aborted}")
+                print("  → V-33：看訊息裡提到幾顆馬達。提到全部六顆＝整次 SYNC READ")
+                print("     失敗；只提到一顆＝逐顆讀。這比時間分布可靠得多。")
 
 
 def q3(runs: list[Run]) -> None:

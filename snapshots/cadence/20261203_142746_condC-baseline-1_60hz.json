@@ -1,0 +1,95 @@
+{
+  "script": "cadence.py",
+  "script_version": "1.2 (2026-12-02：迴圈例外不再丟失資料)",
+  "git_rev": "c9cf9f0",
+  "started": "2026-12-03T14:27:46.663486+08:00",
+  "wall_anchor_ns": 1796279266663486700,
+  "interrupted": false,
+  "aborted": null,
+  "condition": "C",
+  "condition_desc": "六軸：正常遙控",
+  "label": "baseline-1",
+  "note": "",
+  "target_hz": 60.0,
+  "target_seconds": 180.0,
+  "temp_every_s": 0.0,
+  "read_retries": 2,
+  "ports": {
+    "follower": "fake",
+    "leader": null
+  },
+  "ids": {
+    "follower": "my_follower",
+    "leader": "my_leader"
+  },
+  "fake": true,
+  "env": {
+    "python": "3.12.16",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "numpy": "2.2.6",
+    "lerobot": "0.6.2"
+  },
+  "clock": "time.perf_counter_ns() 量間隔；time.time_ns() 只取一次當錨點",
+  "columns": [
+    "tick",
+    "t_start_ns",
+    "observe_ns",
+    "teleop_ns",
+    "send_ns",
+    "work_ns",
+    "sleep_ns",
+    "temp_read"
+  ],
+  "summary": {
+    "ticks_total": 10800,
+    "ticks_used": 10800,
+    "ticks_with_temp_read": 0,
+    "observe_ns": {
+      "mean_ms": 1.2403,
+      "p50_ms": 1.2392,
+      "p90_ms": 1.249,
+      "p99_ms": 1.2554,
+      "p99_9_ms": 1.3375,
+      "max_ms": 1.6663
+    },
+    "teleop_ns": {
+      "mean_ms": 1.1461,
+      "p50_ms": 1.1451,
+      "p90_ms": 1.1508,
+      "p99_ms": 1.1628,
+      "p99_9_ms": 1.3175,
+      "max_ms": 1.414
+    },
+    "send_ns": {
+      "mean_ms": 0.2126,
+      "p50_ms": 0.2123,
+      "p90_ms": 0.215,
+      "p99_ms": 0.2188,
+      "p99_9_ms": 0.2391,
+      "max_ms": 0.3359
+    },
+    "work_ns": {
+      "mean_ms": 2.6027,
+      "p50_ms": 2.6004,
+      "p90_ms": 2.6213,
+      "p99_ms": 2.6541,
+      "p99_9_ms": 2.8686,
+      "max_ms": 3.0355
+    },
+    "sleep_ns": {
+      "mean_ms": 14.026,
+      "p50_ms": 14.0334,
+      "p90_ms": 14.3217,
+      "p99_ms": 14.5801,
+      "p99_9_ms": 14.8228,
+      "max_ms": 16.861
+    },
+    "effective_hz": 60.0,
+    "tick_interval_ms": {
+      "p50": 16.6697,
+      "p99": 17.2476,
+      "max": 19.6244
+    }
+  },
+  "temperatures": []
+}
