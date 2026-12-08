@@ -33,12 +33,64 @@
 | **assert**（建議） | 控制層開啟狀態埠 49201 | `inject.py` 收回應並自動比對錯誤碼，印 PASS/FAIL |
 | **script** | 49201 關閉 | `inject.py` 照腳本送封包並印出「現在應該看到什麼」，由你比對自己的 log |
 
-**建議開 49201。** 理由不是為了測試方便，是 §5 定義的那一整套錯誤碼
-（`BAD_CRC`、`BAD_LENGTH`、`UNKNOWN_CMD`、`OUT_OF_RANGE`、`ESTOP_ACTIVE`、
-`NOT_IMPLEMENTED`、`STALE`）**如果沒有回傳路徑就永遠送不出去**，
-規格等於寫假的。下學期 B 接上來時，他需要這條路徑才知道自己的封包為什麼被拒。
+**建議開 49201。** 理由不是為了測試方便，是 §5 定義的那一整套狀態碼
+**如果沒有回傳路徑就永遠送不出去**，規格等於寫假的。
+下學期 B 接上來時，他需要這條路徑才知道自己的封包為什麼被拒。
 
-成本約二十行：收到封包、判完之後 `sendto` 一個回應包回 49201。
+### assert 模式需要你實作什麼
+
+`inject.py` 期待的回應包就是 `interface-spec.md` §5 的那一種，一個 byte 都不多：
+
+```
+20 bytes 標頭（格式與指令包完全相同）
+   cmd_type = 0x80 ACK（status 為 OK）或 0x81 NACK（其餘）
+   seq      = 控制層自己的遞增序號，不是對方的
+   payload_len = 5
+ 5 bytes payload：uint32 acked_seq（被回應的那一包的 seq）+ uint8 status
+ 2 bytes CRC（算法與涵蓋範圍同 §2.3）
+────────────────────────────────
+27 bytes
+```
+
+`inject.py` 會驗 magic、`cmd_type` 是不是 ACK/NACK、`payload_len` 是不是 5、
+以及**回應包自己的 CRC**。任何一項不符會直接報「回應包不合規格」而不是比對狀態碼——
+所以它不會把一個格式錯誤的回應誤判成狀態錯誤。
+
+它也會在 `cmd_type` 與 `status` 互相矛盾時講出來（ACK 卻帶非 OK、NACK 卻帶 OK）。
+
+### §5 的狀態碼（照抄，不要憑記憶）
+
+| 值 | 名稱 |
+|---:|---|
+| `0x00` | `OK` |
+| `0x01` | `NOT_IMPLEMENTED` |
+| `0x02` | `OUT_OF_RANGE` |
+| `0x03` | `ESTOP_ACTIVE` |
+| `0x04` | `BAD_CRC` |
+| `0x05` | `BAD_VERSION` |
+| `0x06` | `STALE` |
+| `0x07` | `BAD_LENGTH` |
+| `0x08` | `UNKNOWN_CMD` |
+
+> 這張表列在這裡，是因為 `inject.py` 的第一版憑記憶寫，`0x01`–`0x06` 六個全錯，
+> 而當時用來驗證工具的假控制層照同一份誤解寫，兩邊互相吻合所以測試全綠。
+> `week06-08-plan.md` 第二節那句「模擬器與驅動若出自同一份協定理解，
+> 錯誤會互相吻合而不被發現」，講的就是這個。
+
+### 怎麼跑
+
+兩個終端機，都先 `conda activate lerobot`：
+
+```bash
+# 終端機 1：你的控制層
+python pyctrl/receiver.py
+
+# 終端機 2：注入
+python tools/inject.py all --assert-mode
+```
+
+順序要先開控制層再跑注入——`inject.py` 要綁 49201，若控制層還沒起來，
+前面幾包會送進虛空。全過時離開碼 0，有 FAIL 時離開碼 1。
 
 ---
 
@@ -150,15 +202,27 @@ python tools/inject.py 4
 python tools/inject.py 5
 ```
 
-**送什麼**：`payload_len` 宣稱 200，但 datagram 實際只有 46 bytes。
+**這一項測的是檢查順序，不是檢查本身**，所以它分成兩發。
 
-**必須發生的**：在算 CRC **之前**就被 §2.5 第 1 項擋下，回 `BAD_LENGTH`，不重置 watchdog。
+**(a)** `payload_len` 宣稱 200、datagram 實際 46。
+§2.5 的第 1 項（datagram 自洽）與第 4 項（長度要符合 `cmd_type` 規定）**都擋得下**，
+所以這一發只確認「有擋」，**分辨不出順序**。期待 `BAD_LENGTH`。
 
-**這一項測的是檢查順序，不是檢查本身。** CRC 的涵蓋範圍由 `payload_len` 決定——
-若先信任一個造假的 `payload_len` 再去算 CRC，會讀到 buffer 之外或算錯範圍。
-Python 不會像 C 那樣直接越界，但會切到錯的 slice 然後算出一個「CRC 不符」，
-**回報 `BAD_CRC` 而不是 `BAD_LENGTH`**。行為看起來對了（都是丟棄），
-錯誤碼卻是錯的，B 會往錯的方向除錯。
+**(b)** `payload_len = 24`（完全符合 `JOINT` 的規定），但 datagram 被截短。
+第 4 項放行，只有第 1 項抓得到：
+
+| 實作 | 回報 |
+|---|---|
+| 順序正確（先驗自洽，再算 CRC） | `BAD_LENGTH` |
+| 順序錯誤（先算 CRC） | CRC 算在截短後的範圍上、對不起來 → `BAD_CRC` |
+
+**只有 (b) 能判定順序。** 本文件第一版只有 (a)，而 (a) 對兩種實作都回
+`BAD_LENGTH`——**一個測不出它聲稱要測的東西的測試，比沒有這個測試更糟**，
+因為它會讓人以為已經測過了。
+
+CRC 的涵蓋範圍由 `payload_len` 決定，所以順序不是風格問題：
+先信任一個造假的長度再去算 CRC，在 C 裡會直接讀到 buffer 之外。
+Python 只是切到錯的 slice，行為看起來對了（都是丟棄），錯的是回報給 B 的理由。
 
 ---
 

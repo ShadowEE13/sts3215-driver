@@ -49,13 +49,53 @@ MAGIC, VERSION = 0x5343, 0x01
 CMD_NOP, CMD_JOINT, CMD_POSE, CMD_GRIPPER = 0x00, 0x01, 0x02, 0x03
 CMD_ESTOP, CMD_RESUME = 0x10, 0x11
 
-# §5 的錯誤碼。assert 模式用來把回應的數字翻成名字；
-# 不在這裡列全也沒關係，未知的碼會原樣印出來。
-ERR_NAMES = {
-    0x00: "OK", 0x01: "BAD_VERSION", 0x02: "BAD_CRC", 0x03: "STALE",
-    0x04: "OUT_OF_RANGE", 0x05: "ESTOP_ACTIVE", 0x06: "NOT_IMPLEMENTED",
-    0x07: "BAD_LENGTH", 0x08: "UNKNOWN_CMD",
+# §5 的狀態碼。**逐字對照 interface-spec.md §5 的表，不要憑記憶寫**——
+# 2026/12/08 第一版就是憑記憶寫的，0x01–0x06 六個全錯，而當時的假控制層
+# 照同一份誤解寫，兩邊互相吻合所以測試全綠。
+CMD_ACK, CMD_NACK = 0x80, 0x81
+STATUS = {
+    0x00: "OK",
+    0x01: "NOT_IMPLEMENTED",
+    0x02: "OUT_OF_RANGE",
+    0x03: "ESTOP_ACTIVE",
+    0x04: "BAD_CRC",
+    0x05: "BAD_VERSION",
+    0x06: "STALE",
+    0x07: "BAD_LENGTH",
+    0x08: "UNKNOWN_CMD",
 }
+OK, NOT_IMPLEMENTED, OUT_OF_RANGE, ESTOP_ACTIVE = 0x00, 0x01, 0x02, 0x03
+BAD_CRC, BAD_VERSION, STALE, BAD_LENGTH, UNKNOWN_CMD = 0x04, 0x05, 0x06, 0x07, 0x08
+
+
+def parse_response(data: bytes) -> tuple[int | None, int | None, str]:
+    """拆 §5 的回應包，回傳 (acked_seq, status, 說明)。
+
+    回應包 = 20 bytes 標頭（與指令包同格式，cmd_type 為 0x80 ACK / 0x81 NACK）
+             + 5 bytes payload（uint32 acked_seq + uint8 status）+ 2 bytes CRC
+             = 27 bytes。
+
+    不要用「取最後一個 byte」當狀態碼——最後一個 byte 是 CRC 的高位元組。
+    """
+    if len(data) < 27:
+        return None, None, f"長度 {len(data)}，不足 27"
+    m, v, cmd, seq, _ts, pl, _r = struct.unpack("<HBBIQB3s", data[:20])
+    if m != MAGIC:
+        return None, None, f"magic 0x{m:04X} 不是 0x{MAGIC:04X}"
+    if cmd not in (CMD_ACK, CMD_NACK):
+        return None, None, f"cmd_type 0x{cmd:02X} 不是 ACK/NACK"
+    if pl != 5:
+        return None, None, f"payload_len {pl} 不是 5"
+    if crc16_ccitt(data[:-2]) != struct.unpack("<H", data[-2:])[0]:
+        return None, None, "回應包自己的 CRC 不符"
+    acked, status = struct.unpack("<IB", data[20:25])
+    note = ""
+    # ACK 配非零狀態、NACK 配 OK，都是兩個欄位互相矛盾，值得當場講出來
+    if cmd == CMD_ACK and status != OK:
+        note = f"（ACK 卻帶 {STATUS.get(status, status)}）"
+    if cmd == CMD_NACK and status == OK:
+        note = "（NACK 卻帶 OK）"
+    return acked, status, note
 
 
 def now_us() -> int:
@@ -77,12 +117,16 @@ def crc16_ccitt(data: bytes) -> int:
 
 
 def build(cmd_type: int, seq: int, payload: bytes = b"",
-          *, lie_len: int | None = None, break_crc: bool = False) -> bytes:
-    """照 §7 組一個封包；兩個關鍵字參數用來精確地弄壞它。
+          *, lie_len: int | None = None, break_crc: bool = False,
+          truncate: int | None = None) -> bytes:
+    """照 §7 組一個封包；三個關鍵字參數用來精確地弄壞它。
 
     lie_len    寫進 payload_len 欄位的假值（datagram 的實際長度不變）
     break_crc  CRC 的最低位元翻轉。只翻一個 bit，確保其餘欄位完全合法——
-               這樣測試失敗時可以確定原因就是 CRC，不是別的欄位也壞了
+               測試失敗時可以確定原因就是 CRC，不是別的欄位也壞了
+    truncate   payload 只留這麼多 bytes，但 payload_len 欄位與 CRC 都照
+               原本的完整長度算。用來構造「§2.5 第 1 項擋得下、第 4 項
+               擋不下」的封包，見 scenario_5 的說明
     """
     declared = len(payload) if lie_len is None else lie_len
     header = struct.pack("<HBBIQB3s", MAGIC, VERSION, cmd_type, seq,
@@ -91,6 +135,8 @@ def build(cmd_type: int, seq: int, payload: bytes = b"",
     crc = crc16_ccitt(body)
     if break_crc:
         crc ^= 0x0001
+    if truncate is not None:
+        body = header + payload[:truncate]
     return body + struct.pack("<H", crc)
 
 
@@ -133,17 +179,19 @@ class Link:
         if not self.assert_mode:
             print(f"      應看到：{what}")
             return
-        name = ERR_NAMES.get(want, f"0x{want:02X}") if want is not None else "（無回應）"
+        name = STATUS.get(want, f"0x{want:02X}") if want is not None else "（無回應）"
         try:
             data, _ = self.rx.recvfrom(512)
         except socket.timeout:
             ok = want is None
             self._record(ok, f"{what}｜收到：無回應（等 {name}）")
             return
-        got = data[-1] if data else None          # 回應包最後一個 byte 是錯誤碼
-        got_name = ERR_NAMES.get(got, f"0x{got:02X}" if got is not None else "?")
-        ok = (got == want)
-        self._record(ok, f"{what}｜收到：{got_name}")
+        acked, got, note = parse_response(data)
+        if got is None:
+            self._record(False, f"{what}｜回應包不合規格：{note}")
+            return
+        got_name = STATUS.get(got, f"0x{got:02X}")
+        self._record(got == want, f"{what}｜收到：{got_name}{note}")
 
     def _record(self, ok: bool, msg: str) -> None:
         self.results.append((ok, msg))
@@ -185,12 +233,12 @@ def scenario_1(L: Link, args) -> None:
     warm_up(L)
     print("  送一個第 1 軸 = 999 度的 JOINT（必定超出任何校正行程）")
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([999, 0, 0, 0, 0, 0])))
-    L.expect("OUT_OF_RANGE，而且手臂走到限位停住（不是忽略這一包）", 0x04)
+    L.expect("OUT_OF_RANGE，而且手臂走到限位停住（不是忽略這一包）", OUT_OF_RANGE)
 
     print("  等 150 ms（< 200 ms watchdog）後送一個正常 JOINT")
     time.sleep(0.15)
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6)))
-    L.expect("OK —— 若回保持狀態或逾時，代表上一包錯誤地沒有重置 watchdog", 0x00)
+    L.expect("OK —— 若回保持狀態或逾時，代表上一包錯誤地沒有重置 watchdog", OK)
 
 
 def scenario_2(L: Link, args) -> None:
@@ -198,7 +246,7 @@ def scenario_2(L: Link, args) -> None:
     warm_up(L)
     print("  送一個其餘欄位完全合法、只有 CRC 翻了一個 bit 的 JOINT")
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6), break_crc=True))
-    L.expect("BAD_CRC，而且這一包不執行、seq 基準不前進", 0x02)
+    L.expect("BAD_CRC，而且這一包不執行、seq 基準不前進", BAD_CRC)
 
     print("  連送 250 ms 的壞 CRC —— watchdog 應該要逾時")
     end = time.perf_counter() + 0.25
@@ -222,7 +270,7 @@ def scenario_3(L: Link, args) -> None:
     print("  送一個 seq = 1 的 JOINT —— 模擬 B 的橋接程式重啟")
     L.send(build(CMD_JOINT, 1, joint_payload([0] * 6)))
     L.expect(f"**被接受**（不是 STALE）。seq 1 遠小於 {high}，"
-             f"但 watchdog 逾時已清掉基準", 0x00)
+             f"但 watchdog 逾時已清掉基準", OK)
     print("      這一項是整組測試裡最值錢的：前三項寫對、這一項寫錯的程式，")
     print("      單機測試完全正常，要等下學期 B 重啟那一刻才爆。")
 
@@ -232,12 +280,12 @@ def scenario_4(L: Link, args) -> None:
     warm_up(L)
     print("  送 ESTOP")
     L.send(build(CMD_ESTOP, L.next_seq()))
-    L.expect("OK，手臂立即停止並保持位置", 0x00)
+    L.expect("OK，手臂立即停止並保持位置", OK)
 
     print("  急停期間送 3 個 JOINT，每個間隔 80 ms（總共 240 ms > watchdog）")
     for _ in range(3):
         L.send(build(CMD_JOINT, L.next_seq(), joint_payload([10, 0, 0, 0, 0, 0])))
-        L.expect("ESTOP_ACTIVE，不執行", 0x05)
+        L.expect("ESTOP_ACTIVE，不執行", ESTOP_ACTIVE)
         time.sleep(0.08)
     print("      應看到：**沒有**進入 watchdog 逾時。這些封包通過了 §2.5 五項驗證，")
     print("              只是執行階段被政策拒絕，所以照常重置 watchdog。")
@@ -245,24 +293,40 @@ def scenario_4(L: Link, args) -> None:
 
     print("  送 NOP")
     L.send(build(CMD_NOP, L.next_seq()))
-    L.expect("OK —— 急停期間 NOP 照常接受", 0x00)
+    L.expect("OK —— 急停期間 NOP 照常接受", OK)
 
     print("  送 RESUME，再送一個正常 JOINT")
     L.send(build(CMD_RESUME, L.next_seq()))
-    L.expect("OK，急停解除", 0x00)
+    L.expect("OK，急停解除", OK)
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6)))
-    L.expect("OK，恢復正常執行", 0x00)
+    L.expect("OK，恢復正常執行", OK)
 
 
 def scenario_5(L: Link, args) -> None:
-    print("\n[5] 說謊的 payload_len —— 應回 BAD_LENGTH 而不是 BAD_CRC")
+    print("\n[5] 說謊的 payload_len —— 測 §2.5 的檢查順序")
     warm_up(L)
-    print("  payload 實際 24 bytes，但 payload_len 欄位宣稱 200")
+
+    # 第一發：payload_len 宣稱 200。這一發兩道關都擋得下
+    # （第 1 項 datagram 不自洽，第 4 項 200 != JOINT 規定的 24），
+    # 所以它只確認「有擋」，不區分順序。
+    print("  (a) payload_len 宣稱 200，datagram 實際 46 —— 兩道關都該擋下")
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6), lie_len=200))
-    L.expect("BAD_LENGTH（0x07）。若回 BAD_CRC，代表檢查順序錯了——"
-             "先信了造假的長度才算 CRC", 0x07)
-    print("      行為上兩者都是丟棄，所以光看手臂看不出差別；")
-    print("      錯的是回報給 B 的理由，B 會往錯的方向除錯。")
+    L.expect("BAD_LENGTH", BAD_LENGTH)
+
+    # 第二發才是真正測順序的。payload_len = 24，**完全符合 JOINT 的規定**，
+    # 所以第 4 項放行；但 datagram 被截短，只有第 1 項抓得到。
+    #   順序正確（先驗自洽）→ BAD_LENGTH
+    #   順序錯誤（先算 CRC）→ CRC 算在截短後的範圍上、對不起來 → BAD_CRC
+    # 2026/12/08 第一版只有 (a)，而 (a) 無法分辨這兩種實作——
+    # 一個測不出它聲稱要測的東西的測試，比沒有更糟。
+    print("  (b) payload_len = 24（符合 JOINT 規定），但 datagram 被截短")
+    L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6), truncate=10))
+    L.expect("BAD_LENGTH。若回 BAD_CRC，代表第 1 項（datagram 自洽）"
+             "被放在 CRC 之後——這一發第 4 項放行，只有第 1 項抓得到",
+             BAD_LENGTH)
+    print("      行為上都是丟棄，光看手臂看不出差別；錯的是回報給 B 的理由。")
+    print("      §2.5 要求第 1 項排在 CRC 之前，因為 CRC 的涵蓋範圍由 payload_len")
+    print("      決定——先信一個造假的長度再去算，在 C 裡會直接讀到 buffer 之外。")
 
 
 def scenario_6(L: Link, args) -> None:
