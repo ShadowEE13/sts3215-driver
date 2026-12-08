@@ -32,6 +32,7 @@ inject.py — 往控制層注入異常封包，驗收 pyctrl 第 4 步的安全�
     4  ESTOP → JOINT → RESUME → 拒絕執行但仍重置 watchdog
     5  說謊的 payload_len     → BAD_LENGTH（不是 BAD_CRC），測的是檢查順序
     6  RESUME 之後的跳動      → 規格未定義，單步幅度限制應夾住
+    7  同週期 [ESTOP, JOINT]  → ESTOP 不可被「抽乾只留最新一包」丟掉（F-80）
 
 驗收條件與每一項的陷阱見 `docs/pyctrl-step4-acceptance.md`。
 本工具只負責送與收，不判斷你的安全層寫得對不對——它讓「測到了沒有」變成確定的事。
@@ -174,8 +175,13 @@ class Link:
         self.seq += 1
         return self.seq
 
-    def expect(self, what: str, want: int | None) -> None:
-        """script 模式只印出期待；assert 模式真的去收回應並比對。"""
+    def expect(self, what: str, want: int | None,
+               for_seq: int | None = None) -> None:
+        """script 模式只印出期待；assert 模式真的去收回應並比對。
+
+        for_seq  指定要比對哪一包的回應。連送多包時不能假設回應依序抵達，
+                 所以用 acked_seq 配對，最多多讀 4 包去找它。
+        """
         if not self.assert_mode:
             print(f"      應看到：{what}")
             return
@@ -186,12 +192,24 @@ class Link:
             ok = want is None
             self._record(ok, f"{what}｜收到：無回應（等 {name}）")
             return
-        acked, got, note = parse_response(data)
-        if got is None:
-            self._record(False, f"{what}｜回應包不合規格：{note}")
+        for _ in range(4):
+            acked, got, note = parse_response(data)
+            if got is None:
+                self._record(False, f"{what}｜回應包不合規格：{note}")
+                return
+            if for_seq is None or acked == for_seq:
+                break
+            try:                      # 不是要找的那一包，再讀一個
+                data, _ = self.rx.recvfrom(512)
+            except socket.timeout:
+                self._record(False, f"{what}｜沒收到 seq={for_seq} 的回應")
+                return
+        else:
+            self._record(False, f"{what}｜連讀 4 包都不是 seq={for_seq} 的回應")
             return
         got_name = STATUS.get(got, f"0x{got:02X}")
-        self._record(got == want, f"{what}｜收到：{got_name}{note}")
+        tag = f"（acked_seq={acked}）" if for_seq is not None else ""
+        self._record(got == want, f"{what}｜收到：{got_name}{tag}{note}")
 
     def _record(self, ok: bool, msg: str) -> None:
         self.results.append((ok, msg))
@@ -351,9 +369,33 @@ def scenario_6(L: Link, args) -> None:
     print("      若你的實作不是這樣，把實際行為寫進 week14.md —— 這是規格的缺口，不是 bug")
 
 
+def scenario_7(L: Link, args) -> None:
+    print("\n[7] 同週期 [ESTOP, JOINT] —— ESTOP 不可被抽乾丟掉（F-80）")
+    warm_up(L)
+
+    # 關鍵：兩包之間不等回應、不 sleep。localhost 上兩包相差數十微秒，
+    # 100 Hz 的控制層必定在同一個週期裡抽到它們。
+    # 情境 4 每送一包就等一個回應，間隔遠大於一個週期，所以永遠測不到這件事。
+    s_estop = L.next_seq()
+    s_joint = L.next_seq()
+    print("  連送 ESTOP 與 JOINT，中間不等回應（兩包相差數十 µs）")
+    L.send(build(CMD_ESTOP, s_estop))
+    L.send(build(CMD_JOINT, s_joint, joint_payload([30, 0, 0, 0, 0, 0])))
+
+    L.expect("ESTOP 回 OK", OK, for_seq=s_estop)
+    L.expect("JOINT 回 **ESTOP_ACTIVE**。若回 OK，代表 ESTOP 被"
+             "「抽乾只留最新一包」丟掉了，手臂會照著 JOINT 動（F-80）",
+             ESTOP_ACTIVE, for_seq=s_joint)
+
+    print("  收拾：送 RESUME，讓後面的情境不是從急停狀態開始")
+    L.send(build(CMD_RESUME, L.next_seq()))
+    L.expect("OK", OK)
+
+
 SCENARIOS = {
     "1": scenario_1, "2": scenario_2, "3": scenario_3,
     "4": scenario_4, "5": scenario_5, "6": scenario_6,
+    "7": scenario_7,
 }
 
 
@@ -361,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="往控制層注入異常封包，驗收 pyctrl 第 4 步")
     ap.add_argument("which", nargs="+",
-                    help="情境編號 1–6，或 all")
+                    help="情境編號 1–7，或 all")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=49200, help="指令埠")
     ap.add_argument("--status-port", type=int, default=49201)
