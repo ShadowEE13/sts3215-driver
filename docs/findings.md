@@ -1,6 +1,6 @@
 # 發現（F）與計畫變更（C）總表
 
-**更新**：2026/12/02
+**更新**：2026/12/08
 **維護**：本人
 
 F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼看完。2026/12/02 的稽核
@@ -77,7 +77,7 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | **F-51** | C001 可由 Phase=12、`0x0E`=80、`0x18`=16 辨識；分不出的是 C044 與 C046（修正 F-38） | **孤兒號，見下方** |
 | F-52 | （空號） | week12 §1.4 |
 | F-53 | LeRobot 的 calibrate 會把 Phase 從 92 改成 76 | week12 |
-| F-54 | leader 的 gripper 被設成扭矩 500 | week12 |
+| F-54 | leader 的 gripper 被設成扭矩 500。⚠ **歸屬待查**：`so_follower.py` 的 `configure()` 持有 500，而 leader gripper 實測 1000，可能記反了；查清前引用需帶此但書 | week12 |
 | F-55 | 11/24 的 leader 快照是過渡狀態，不是穩態 | week12 |
 | F-56 | calibrate 之後 `Goal_Position` 仍為 0 | week12 |
 | F-57 | 匯流排只佔週期預算的 15% | week12 |
@@ -89,13 +89,19 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | F-63 | 熱沒有問題 | week12 |
 | F-64 | LeRobot 0.6.2 模組改名，類別名以別名保留 | week12 |
 | F-65 | `num_read_retries` 預設 2 + 50 ms 逾時，F-59 長尾的頭號嫌犯 | week12 |
-| F-66 | rustypot 的 `sync_read` 對 Feetech SCS 是逐顆讀，不保證同時快照 | week12 |
+| F-66 | rustypot 的 `sync_read` 對 Feetech SCS 是逐顆讀，不保證同時快照。**適用範圍僅 SCS；STS3215 不適用**，見 V-33（week13 §11.2） | week12 |
 | F-67 | LeRobot 的連線路徑不寫 `Goal_Position`，而且結束時扭矩是開的 | week13 |
 | F-68 | 兩端馬達 key 完全一致，`.pos` 後綴是刻意的 | week13 |
 | F-69 | 本機對 CPU-bound 迴圈幾乎不製造抖動 | week13 |
 | F-70 | 用無號型別表示「不會是負的」量，會把可偵測的錯誤變成靜默的錯誤 | week13 |
 | F-71 | Windows 的 `py` 啟動器不理會 conda 環境 | week13 |
-| F-72 | 夾爪 MIN = 2047 是校正程序的必然結果，不是漏錄（V-32） | week13 |
+| F-72 | 夾爪 MIN = 2047 是校正程序的必然結果，不是漏錄（V-32）。12/03 再得 2030、2034 兩筆，同樣落在中點附近 | week13 |
+| F-73 | 長尾長度受 `default_timeout` 約束並隨其縮放，不是更底層的固定延遲 | week13 |
+| F-74 | 純讀取、無寫入、單一匯流排仍出現長尾 → 寫入流量不是必要條件 | week13 |
+| F-75 | （對照組）p50 不隨 `default_timeout` 變動，該設定只影響失敗路徑 | week13 |
+| F-76 | 成功讀取的最壞延遲上界 = `read_retries` × `default_timeout`（66.9 萬次零例外） | week13 |
+| F-77 | `read_retries = N` 代表 N+1 次嘗試；長尾必以成功收尾，故逾時次數 ≤ N | week13 |
+| F-78 | OS 排程不是長尾成因：11.9 萬週期殘差 max 0.91 ms、排程型漏拍 0 次 | week13 |
 
 ---
 
@@ -147,9 +153,10 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | C-42 | C 驅動的硬性規範只約束 `src/`、`sim/`、`tests/` | week12 |
 | C-43 | 維持 Windows，但原本的理由已經失效 | week12 |
 | C-44 | 防護規則不得依賴記憶，必須能偵測自己的前提失效 | week12 |
-| C-45 | W13 新增重試對照組（`--read-retries` 2 vs 0） | schedule.md |
+| C-45 | W13 新增重試對照組（`--read-retries` 2 vs 0）。**已結案**（week13 §9.1）。⚠ 12/03 記為「每個 run 約一筆」，三階段全掃後實為 16 筆（§9.2） | schedule.md |
 | C-46 | 題目範圍暫訂：維持原題，「實作驗證」界定為 PC 端協定驗證 | week13 |
 | C-47 | 本人重寫 `src/` 至通過驗收 A/B；測試維持現狀。判準：抄寫可委外，推導不行 | week13 |
+| C-48 | 分析門檻一律用絕對值，不用隨資料浮動的倍數 | week13 |
 
 ---
 
