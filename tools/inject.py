@@ -33,6 +33,14 @@ inject.py — 往控制層注入異常封包，驗收 pyctrl 第 4 步的安全�
     5  說謊的 payload_len     → BAD_LENGTH（不是 BAD_CRC），測的是檢查順序
     6  RESUME 之後的跳動      → 規格未定義，單步幅度限制應夾住
     7  同週期 [ESTOP, JOINT]  → ESTOP 不可被「抽乾只留最新一包」丟掉（F-80）
+    8  同週期 [JOINT, ESTOP]  → 先到的 JOINT 不可蓋掉保持位置（F-83）
+
+回應碼看不到的東西
+    回應包只帶狀態碼，看不到手臂位置，也看不到 watchdog 有沒有逾時。
+    watchdog 用「seq 探針」間接判定：送一個 seq 比基準舊的 NOP，
+    基準還在就回 STALE（沒逾時），基準被逾時清掉就回 OK（逾時了）。
+    探針是 STALE 時不重置 watchdog、不推進基準，所以不會改變它要量的東西。
+    手臂位置沒有辦法從回應判定，要看控制層每秒的摘要（情境 1、6、8 會印出要看什麼）。
 
 驗收條件與每一項的陷阱見 `docs/pyctrl-step4-acceptance.md`。
 本工具只負責送與收，不判斷你的安全層寫得對不對——它讓「測到了沒有」變成確定的事。
@@ -229,8 +237,20 @@ class Link:
 
 
 # ---------------------------------------------------------------------------
-# 六個情境
+# 情境
 # ---------------------------------------------------------------------------
+
+
+def probe_baseline(L: Link, timed_out: bool, why: str) -> None:
+    """用一個舊 seq 的 NOP 探 watchdog 有沒有逾時（§6.2）。
+
+    基準還在 → STALE：期間沒有逾時。
+    基準被清 → OK：期間逾時過，探針被當成新基準接受。
+    探針被判 STALE 時不重置 watchdog、不推進基準，不會干擾後面的步驟；
+    被接受時它成為新基準（seq 1），之後 next_seq() 一定比它大，也不干擾。
+    """
+    L.send(build(CMD_NOP, 1))
+    L.expect(why, OK if timed_out else STALE)
 
 
 def warm_up(L: Link, seconds: float = 0.5, hz: float = 100.0) -> None:
@@ -249,14 +269,23 @@ def warm_up(L: Link, seconds: float = 0.5, hz: float = 100.0) -> None:
 def scenario_1(L: Link, args) -> None:
     print("\n[1] 越界的 JOINT —— 夾限執行、OUT_OF_RANGE、仍重置 watchdog")
     warm_up(L)
-    print("  送一個第 1 軸 = 999 度的 JOINT（必定超出任何校正行程）")
-    L.send(build(CMD_JOINT, L.next_seq(), joint_payload([999, 0, 0, 0, 0, 0])))
-    L.expect("OUT_OF_RANGE，而且手臂走到限位停住（不是忽略這一包）", OUT_OF_RANGE)
+    print("  送第 1 軸 = 999 度的 JOINT（必定超出任何校正行程），間隔 120 ms 送兩次")
+    # 兩次之間只有越界的 JOINT。從暖身最後一包算起超過 200 ms，
+    # 所以越界的 JOINT 若沒有重置 watchdog，到探針時一定已經逾時。
+    for _ in range(2):
+        L.send(build(CMD_JOINT, L.next_seq(), joint_payload([999, 0, 0, 0, 0, 0])))
+        L.expect("OUT_OF_RANGE（夾限後執行）", OUT_OF_RANGE)
+        time.sleep(0.12)
+    print("      應看到：控制層摘要的 J1 往限位走（每週期一步），不是停在原地。")
+    print("              回應碼只說「被夾限」，手臂有沒有動要看摘要；")
+    print("              走到限位停住要另外測，見驗收文件情境一。")
+    probe_baseline(L, timed_out=False,
+                   why="探針回 STALE：越界的 JOINT 有重置 watchdog。"
+                       "回 OK 代表期間逾時了，越界被當成不合法")
 
-    print("  等 150 ms（< 200 ms watchdog）後送一個正常 JOINT")
-    time.sleep(0.15)
+    print("  送一個正常 JOINT，回到 0")
     L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6)))
-    L.expect("OK —— 若回保持狀態或逾時，代表上一包錯誤地沒有重置 watchdog", OK)
+    L.expect("OK", OK)
 
 
 def scenario_2(L: Link, args) -> None:
@@ -272,8 +301,9 @@ def scenario_2(L: Link, args) -> None:
         L.send(build(CMD_JOINT, L.next_seq(), joint_payload([0] * 6), break_crc=True))
         time.sleep(0.01)
     L.drain()
-    print("      應看到：進入保持狀態（壞封包不重置 watchdog，所以 200 ms 後必定逾時）")
-    print("      這一步若沒逾時，代表壞 CRC 被錯誤地當成「有收到東西」")
+    probe_baseline(L, timed_out=True,
+                   why="探針回 OK：250 ms 只有壞 CRC，watchdog 逾時、基準被清。"
+                       "回 STALE 代表壞 CRC 被當成「有收到東西」而重置了 watchdog")
 
 
 def scenario_3(L: Link, args) -> None:
@@ -305,9 +335,9 @@ def scenario_4(L: Link, args) -> None:
         L.send(build(CMD_JOINT, L.next_seq(), joint_payload([10, 0, 0, 0, 0, 0])))
         L.expect("ESTOP_ACTIVE，不執行", ESTOP_ACTIVE)
         time.sleep(0.08)
-    print("      應看到：**沒有**進入 watchdog 逾時。這些封包通過了 §2.5 五項驗證，")
-    print("              只是執行階段被政策拒絕，所以照常重置 watchdog。")
-    print("              若同時出現急停與逾時兩種狀態，就是這裡寫錯了。")
+    probe_baseline(L, timed_out=False,
+                   why="探針回 STALE：240 ms 只有被拒的 JOINT，仍沒有逾時。"
+                       "回 OK 代表被拒的封包沒有重置 watchdog，急停與逾時同時成立")
 
     print("  送 NOP")
     L.send(build(CMD_NOP, L.next_seq()))
@@ -366,7 +396,7 @@ def scenario_6(L: Link, args) -> None:
     print("      應看到：手臂**分多個週期**走過去，不是一步跳到 50 度")
     print("      （單步幅度限制要夾住它。急停期間手臂停在 0，操作者的手卻移到了 50，")
     print("        這個落差規格沒有規定怎麼處理。）")
-    print("      若你的實作不是這樣，把實際行為寫進 week14.md —— 這是規格的缺口，不是 bug")
+    print("      若你的實作不是這樣，把實際行為寫進 lab log —— 這是規格的缺口，不是 bug")
 
 
 def scenario_7(L: Link, args) -> None:
@@ -392,10 +422,44 @@ def scenario_7(L: Link, args) -> None:
     L.expect("OK", OK)
 
 
+def scenario_8(L: Link, args) -> None:
+    print("\n[8] 同週期 [JOINT, ESTOP] —— 先到的 JOINT 不可蓋掉保持位置（F-83）")
+    warm_up(L)
+
+    # F-80 的反方向。JOINT 先到、先被收下；ESTOP 接著設好保持位置。
+    # 週期結束時若照常採用「這一週期最後的 JOINT 目標」，保持位置就被蓋掉，
+    # 手臂照著急停前的那一包走。
+    #
+    # 這一項的判定**看不出來**：JOINT 處理當下急停還沒生效，回 OK 是對的；
+    # ESTOP 也回 OK。有沒有這個錯，回應碼完全一樣，只能看手臂位置。
+    s_joint = L.next_seq()
+    s_estop = L.next_seq()
+    print("  連送 JOINT（第 1 軸 30 度）與 ESTOP，中間不等回應")
+    L.send(build(CMD_JOINT, s_joint, joint_payload([30, 0, 0, 0, 0, 0])))
+    L.send(build(CMD_ESTOP, s_estop))
+    L.expect("JOINT 回 OK（處理它的當下急停還沒生效）", OK, for_seq=s_joint)
+    L.expect("ESTOP 回 OK", OK, for_seq=s_estop)
+
+    # 撐過一個每秒摘要，讓急停中的位置印得出來。NOP 在急停期間照常接受，
+    # 會重置 watchdog，所以摘要顯示的是急停，不是逾時保持。
+    print("  急停中持續送 NOP 1.2 秒，等控制層印出一行摘要")
+    end = time.perf_counter() + 1.2
+    while time.perf_counter() < end:
+        L.send(build(CMD_NOP, L.next_seq()))
+        time.sleep(0.01)
+    L.drain()
+    print("      應看到：急停那一行摘要的 J1 是 0.000°（急停前的位置）。")
+    print("              J1 若往 30° 走，就是 F-83：先到的 JOINT 把保持位置蓋掉了。")
+
+    print("  收拾：送 RESUME")
+    L.send(build(CMD_RESUME, L.next_seq()))
+    L.expect("OK", OK)
+
+
 SCENARIOS = {
     "1": scenario_1, "2": scenario_2, "3": scenario_3,
     "4": scenario_4, "5": scenario_5, "6": scenario_6,
-    "7": scenario_7,
+    "7": scenario_7, "8": scenario_8,
 }
 
 
@@ -403,7 +467,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="往控制層注入異常封包，驗收 pyctrl 第 4 步")
     ap.add_argument("which", nargs="+",
-                    help="情境編號 1–7，或 all")
+                    help="情境編號 1–8，或 all")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=49200, help="指令埠")
     ap.add_argument("--status-port", type=int, default=49201)
