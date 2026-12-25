@@ -5,8 +5,9 @@ fake_bus.py — 在家測 snapshot.py 用的假匯流排（行程內，不需要
 模擬幾顆 STS3215 接在同一條半雙工匯流排上，提供 snapshot.py 用到的 pyserial
 介面子集：write()、read()、in_waiting、reset_input_buffer()、close()。
 
-出廠值與 sim/servo_sim.c 的 factory_eprom() / power_on_sram() 一致，
-兩邊的「原廠值」只有一個來源：memory-table-check.md 第四節。
+出廠值與 sim/servo_sim.c 的 factory_eprom() / power_on_sram() 一致，來源也相同：
+memory-table-check.md 第四節的原廠表，與組裝前快照（snapshots/20261119_*-preassembly.json）
+衝突時以快照為準。改其中一邊時，另一邊要一起改。
 
 故障注入（用 --port 帶參數，逗號分隔）
     fake                     6 顆，ID 1–6
@@ -47,13 +48,13 @@ def factory_table(sid: int, present: int = 2048) -> bytearray:
     _put16(t, 0x03, 777)   # 型號
     t[0x05] = sid
     t[0x06] = 0            # 1 Mbps
-    t[0x07] = 250          # 500 µs
+    t[0x07] = 0            # 快照：12 顆皆 0（規格書寫 250 = 500 µs，F-36）
     t[0x08] = 1
     _put16(t, 0x09, 0)
     _put16(t, 0x0B, 4095)
     t[0x0D] = 70
     _put16(t, 0x10, 1000)
-    t[0x12] = 0            # 原廠表沒給，模擬器假設 0
+    t[0x12] = 12           # 快照：1:345 為 12（C044／C046 為 92，F-38）
     t[0x13] = 44
     t[0x14] = 47
     t[0x1A] = 1
@@ -65,9 +66,9 @@ def factory_table(sid: int, present: int = 2048) -> bytearray:
     t[0x26] = 200
     # --- SRAM（同 power_on_sram）---
     _put16(t, 0x30, 1000)  # 由 0x10 複製
-    t[0x37] = 0
+    t[0x37] = 1            # 快照：12 顆上電皆為 1（原廠表寫 0，F-43）
     _put16(t, 0x38, present)
-    _put16(t, 0x2A, present)
+    _put16(t, 0x2A, 0)     # 快照：上電為 0，不是當前位置（F-49）
     t[0x3E] = 120
     t[0x3F] = 25
     return t
@@ -242,7 +243,7 @@ def _selftest() -> int:
     bus, r = snap("fake")
     check("6 顆都回應", all(r[i] is not None for i in range(1, 7)))
     check("型號 777", all(r[i]["reg"]["Model_Number"] == 777 for i in range(1, 7)))
-    check("0x07 = 250", r[1]["reg"]["Return_Delay_Time"] == 250)
+    check("0x07 = 0（同快照）", r[1]["reg"]["Return_Delay_Time"] == 0)
     check("0x0D = 70", r[1]["reg"]["Max_Temperature_Limit"] == 70)
     check("0x13 = 44", r[1]["reg"]["Unloading_Condition"] == 44)
     check("ID 欄位正確", all(r[i]["reg"]["ID"] == i for i in range(1, 7)))
