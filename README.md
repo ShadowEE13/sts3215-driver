@@ -36,7 +36,7 @@ C/C++ 低階串列通訊驅動，用於 VR 遠端遙操作機械手臂的伺服�
 
 推算在它自己的前提下是正確的，被推翻的是前提。落差本身也有解釋：規格書寫 250、飛特官方除錯軟體 FD 把該位址標為 Reserved、LeRobot 當它存在並主動寫 0——三方說法不一致（F-45）。
 
-**因此瓶頸位置仍未知。** 文獻指出的兩段都不在本硬體上，W13 改為直接量控制迴圈本身：Python 迴圈開銷、USB 排程，還是 rustypot 那層。11/24 的 688 秒連續遙控已觀察到單筆 73.49 ms 的長尾（F-59），成因待定。
+**瓶頸因此改由實測定位。** 11/24 的 688 秒連續遙控顯示匯流排只佔週期預算的 15%（F-57），唯一的異常是單筆 73.49 ms 的長尾（F-59）。12/03 的定量對照實驗找到成因：長尾是 LeRobot 的讀取重試在等逾時——關掉重試，同一個事件直接變成 `ConnectionError`（C-45）；改變逾時設定，長尾的長度跟著縮放（F-73）。成功讀取的最壞延遲因此有結構上的上界 `read_retries` × `default_timeout`（F-76），預設值下是 100 ms，為 60 Hz 一幀預算的六倍。詳見 [`docs/lab-log/week13.md`](docs/lab-log/week13.md)。
 
 **缺口**：三份來源都未測過「MCU 獨立控制、PC 完全不在控制迴圈內」的組態。原規劃以 W14–16 的 STM32 移植同時補上這個對照組，但 STM32 已移出本學期範圍（C-08），對照組改於下學期補。latency timer 的 A/B 對照另需一塊 FTDI 轉接板當對照組。
 
@@ -134,19 +134,45 @@ src/          驅動層原始碼
 sim/          虛擬 STS3215 模擬器（離線開發與回歸測試用）
 tests/        封包驗證、邊界測試
 pyctrl/       Python 控制系統（本學期主線）
-tools/        真機工具（唯讀暫存器快照等）
+tools/        真機與分析工具（唯讀快照、迴圈計時、判讀、異常注入、文件檢查）
 snapshots/    真機暫存器快照與截圖
 ```
 
 ### docs/
 
+**協定與驅動**
+
 | 檔案 | 內容 |
 |---|---|
 | [`protocol-notes.md`](docs/protocol-notes.md) | 封包格式、checksum 虛擬碼、指令集、Control Table、逐 byte 拆解範例 |
+| [`memory-table-check.md`](docs/memory-table-check.md) | 原廠記憶體表逐址核對模擬器的紀錄 |
 | [`LeRobot-notes.md`](docs/LeRobot-notes.md) | 對照 LeRobot 與 Feetech 官方 SDK 的實作，記錄與手冊的落差與修正 |
+| [`architecture.md`](docs/architecture.md) | 驅動的四層分層，以及移植時各層的命運 |
 | [`sim-spec.md`](docs/sim-spec.md) | 虛擬馬達模擬器的實作規格與驗收條件 |
+| [`conventions.md`](docs/conventions.md) | 程式慣例、已定案的設計決策、commit 訊息寫法 |
+| [`dev-setup.md`](docs/dev-setup.md) | Windows 上的開發環境設定 |
+
+**系統與介面**
+
+| 檔案 | 內容 |
+|---|---|
+| [`system-comm.md`](docs/system-comm.md) | 三人系統的 L1–L10 連線與控制週期時序 |
+| [`interface-spec.md`](docs/interface-spec.md) | 橋接 → 控制層的 UDP 封包規格（已凍結交付 B） |
+| [`interface-spec-rationale.md`](docs/interface-spec-rationale.md) | 上面那份規格每一節的設計理由 |
+| [`pyctrl-step4-acceptance.md`](docs/pyctrl-step4-acceptance.md) | pyctrl 第 4 步（安全層）的驗收條件 |
+| [`open-questions.md`](docs/open-questions.md) | 跨三人的未決事項與已結案紀錄 |
+
+**紀錄與索引**
+
+| 檔案 | 內容 |
+|---|---|
 | [`schedule.md`](docs/schedule.md) | 16 週進度規劃、檢查點與風險追蹤 |
 | [`lab-log/`](docs/lab-log/) | 每週實驗記錄：發現（F-nn）、待驗證（V-nn）、計畫變更（C-nn） |
+| [`findings.md`](docs/findings.md) | F 與 C 的總表 |
+| [`verification-list.md`](docs/verification-list.md) | V 的總表與場次安排 |
+| [`report-outline.md`](docs/report-outline.md) | 期末報告大綱與論點 |
+| [`assembly-checklist.md`](docs/assembly-checklist.md)、[`w13-session-checklist.md`](docs/w13-session-checklist.md) | 實驗室場次的操作清單 |
+| [`learning/`](docs/learning/) | Python 與 C 的學習筆記 |
 
 ### ppt/
 

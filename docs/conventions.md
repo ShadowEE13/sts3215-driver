@@ -188,7 +188,7 @@ Miniforge Prompt（`conda activate lerobot`）。
 ## 9. commit 訊息
 
 **格式**：第一行寫做了什麼，空一行，之後寫為什麼。
-前綴沿用 `docs:` / `tools:` / `data:` / `chore:` / `fix:`，含 `docs(spec):` 這種 scope。
+前綴沿用 `docs:` / `tools:` / `data:` / `chore:` / `fix:` / `pyctrl:`，含 `docs(spec):` 這種 scope。
 
 這不是標準的 Conventional Commits——標準類型裡沒有 `data:` 與 `tools:`。那套規範是為
 有版本號、要自動產 changelog 的軟體產品設計的；這個 repo 的主要讀者是三個月後寫報告
