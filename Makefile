@@ -74,7 +74,12 @@ demo: $(DEMO)
 #   1. 豁免清單指向不存在的檔案就當場失敗（改名當下就爆，不會拖三個月）
 #   2. 通過訊息印出豁免了什麼，「✔ 通過」變成「✔ 通過（豁免：…）」，
 #      盲目通過因此變成看得見
-EXEMPT := src/hal_win32.c
+#
+# 2026/12/25：豁免清單先清空。hal_win32.c 排在下學期（C-26），從來沒有建立過，
+# 所以上面第 1 條從 11/27 起每次都失敗——防護一直在叫，只是沒有人在跑它。
+# 清空後 grep 涵蓋 src/ 的全部檔案。下學期建立 hal_win32.c 時，它的 windows.h
+# 會讓這個檢查失敗，到那時再把它加回 EXEMPT。
+EXEMPT :=
 
 layers:
 	@for f in $(EXEMPT); do \
@@ -83,7 +88,7 @@ layers:
 	@if grep -nE '#include *"(servo_sim|hal_sim)\.h"|termios|unistd\.h|windows\.h|malloc' \
 	        $(filter-out $(EXEMPT),$(SRC)) /dev/null; then \
 	    echo "✖ 分層違規（見上方）"; exit 1; \
-	else echo "✔ 分層檢查通過（豁免：$(EXEMPT)）"; fi
+	else echo "✔ 分層檢查通過（豁免：$(or $(EXEMPT),無)）"; fi
 
 # 加嚴檢查（W9 review 時手動跑的那幾項，寫成 target 以便重跑）
 #   1. 額外警告：有號/無號轉換、變數遮蔽、非標準語法。平常的 make test 不開，
