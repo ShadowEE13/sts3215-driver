@@ -36,8 +36,8 @@ lerobot-find-port
 
 > 不要用「看裝置管理員」——兩片都是 WCH CH343P，描述完全一樣，分不出來。
 
-- [ ] follower = `COM____`
-- [ ] leader = `COM____`
+- [ ] follower = `COM17`
+- [ ] leader = `COM16`
 
 **3. 原生 teleoperate 跑 30 秒確認鏈路 —— 手扶著 follower，電源開關放手邊**
 
