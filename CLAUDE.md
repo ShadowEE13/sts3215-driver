@@ -12,9 +12,9 @@ Claude Code 在本 repo 工作時的操作設定。請用繁體中文與使用�
    產出打包成 zip，附上可直接貼的 commit 指令，由使用者自行放置與提交
 3. 停下來時給一段簡短摘要：做了什麼、動到哪些檔案、哪些行為是在模擬器上自行決定
    而需要真機驗證的（列成「待真機驗證」）
-4. 不要修改 `docs/schedule.md`、`docs/lab-log/`、`docs/protocol-notes.md`、
+4. 做程式步驟時，不要修改 `docs/schedule.md`、`docs/lab-log/`、`docs/protocol-notes.md`、
    `docs/LeRobot-notes.md`、`docs/architecture.md`——這些是使用者的紀錄。
-   發現有誤時告知，不要自己改
+   發現有誤時告知，不要自己改。紀錄要更新時，只在使用者明確要求下做，一樣照第 2 條交 zip
 
 ## 要先問使用者的情況
 
