@@ -1,8 +1,17 @@
 import socket
 import struct
+import time
 
 ADDR = ("127.0.0.1", 49200)
 BUFSIZE = 512
+
+##### 主迴圈常數 #####
+LOOP_HZ = 100                           # 暫定（§6.1）：12/03 的資料若判定六軸做不完 10 ms，只改這一個數字
+PERIOD_NS = 1_000_000_000 // LOOP_HZ    # 由 LOOP_HZ 算，整數奈秒（//）
+MAX_DRAIN = 64                          # 每週期最多嘗試 recvfrom 幾次（含壞包）
+MEASURE_CYCLES = 60 * LOOP_HZ           # 量測只存前 60 秒
+MISS_NS = 20_000_000                    # 排程型漏拍：殘差 > 20 ms（定義同 week13.md）
+SUMMARY_NS = 1_000_000_000              # 一秒是幾奈秒：每秒印一行摘要
 
 ##### 協定常數 #####
 # §2.1 標頭
@@ -143,36 +152,157 @@ def parse(data: bytes):
 
 
 if __name__ == "__main__":
+    # ---- 量測緩衝：迴圈前一次配置好，迴圈中只寫入、不 append（F-81、cadence.py 原則 2）----
+    buf_start = [0] * MEASURE_CYCLES    # 每個週期開始的時刻
+    buf_work = [0] * MEASURE_CYCLES     # 工作花的時間（含每秒摘要的 print）
+    buf_sleep = [0] * MEASURE_CYCLES    # 實際睡了多久
+    buf_summary = [0] * MEASURE_CYCLES  # 1 = 這個週期印了摘要，統計時排除（C-50)
+    n = 0                               # 已記錄的週期數
+
     try:
         ##### Main #####
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind(ADDR) #分配地址
-            sock.settimeout(1) #設定逾時
+            sock.settimeout(0)          # 非阻塞：佇列空時立刻拋 BlockingIOError；Ctrl+C 由週期末的 sleep 負責
+
+            # 每秒摘要用的計數器，印完歸零
+            cycles = 0                  # 週期數
+            max_gap_ns = 0              # 相鄰兩個 t_start 的最大差
+            overruns = 0                # 超時：sleep 前就已經過了喚醒點
+            received = 0                # recvfrom 成功的包數 = 壞包 + 採用 + 跳過 + 非運動指令（NOP 等）
+            errors = 0                  # recvfrom 拋 OSError（F-33）
+            bad = 0                     # parse 不是 ST_OK
+            adopted = 0                 # 成為該週期最新目標的
+            skipped = 0                 # 被同週期較新的同類目標覆蓋的
+            idle_cycles = 0             # 沒有新目標的週期
+
+            # 跨秒保留，不歸零
+            last_error = None           # 最近一次 OSError，摘要裡才印，不在抽乾時印
+            latest_seq = None           # 最近採用的 seq
+            prev_start = None           # 上一個週期的 t_start；第 0 個週期沒有
+
+            # 目前的運動目標（parse 回傳的 pkt）。None = 還沒收到過，第 5 步接手臂時
+            # 必須解讀成「不動」，不能當成 0 度（§6.5）。
+            # JOINT 與 GRIPPER 分開存：同週期 [JOINT, GRIPPER] 是兩個不同的目標，
+            # 共用一個變數會讓 GRIPPER 把 JOINT 蓋掉（與 F-80 同類）。
+            target_joint = None
+            target_gripper = None
+
+            t0 = time.perf_counter_ns()
+            next_deadline = t0 + PERIOD_NS
+            next_summary = t0 + SUMMARY_NS
 
             ##### Loop #####
             while True:
-                try:
-                    data, addr = sock.recvfrom(BUFSIZE)
-                except TimeoutError:                # F-48：必須在 OSError 前面
-                    continue
-                except OSError as e:                # F-33：WinError 10040，丟掉這包繼續跑
-                    print(f"recvfrom() OSError: {e}")
-                    continue
+                t_start = time.perf_counter_ns()
+                cycles += 1
+                if prev_start is not None:
+                    max_gap_ns = max(max_gap_ns, t_start - prev_start)
+                prev_start = t_start
 
-                print(f"{len(data)} bytes from {addr}: {data.hex(' ')}")
-                status, pkt = parse(data)
-                if status != ST_OK:
-                    print(f"失敗：{STATUS_NAMES[status]}，len={len(data)}")
-                else:
-                    line = "OK"
-                    line += f", cmd_type={CMD_NAMES[pkt['cmd_type']]}"
-                    line += f", seq={pkt['seq']}"
-                    if 'joints' in pkt:
-                        for i, joint in enumerate(pkt['joints'], start=1):
-                            line += f", J{i}={joint / 1000:.3f}°"
-                    if 'opening' in pkt:
-                        line += f", opening={pkt['opening']}"
+                # ---- 抽乾佇列（實驗 4）----
+                tries = 0
+                new_joint = None                # 本週期最新的目標
+                new_gripper = None
+                while tries < MAX_DRAIN:        # 上限：對端狂送時也一定出得來，剩的留給下個週期
+                    tries += 1
+                    try:
+                        data, addr = sock.recvfrom(BUFSIZE)
+                    except BlockingIOError:     # 佇列空了：正常結束（必須在 OSError 前面）
+                        break
+                    except OSError as e:        # F-33：WinError 10040，丟掉這包、繼續抽
+                        errors += 1
+                        last_error = e
+                        continue
+                    received += 1
+
+                    status, pkt = parse(data)
+                    if status != ST_OK:
+                        bad += 1
+                        continue
+
+                    # 第 4 步在這裡逐包處理狀態效果：§2.5 第 5 項、watchdog、seq 基準、ESTOP/RESUME。
+                    # 不能延後到抽乾之後：同週期的 [ESTOP, JOINT] 會把 ESTOP 丟掉（v1.6、F-80）。
+                    # 第 3 步先空著。
+
+                    # 只有運動目標取最新一包（§6.1），其他指令不碰目標
+                    if pkt["cmd_type"] == CMD_JOINT:
+                        if new_joint is not None:
+                            skipped += 1
+                        new_joint = pkt
+                        latest_seq = pkt["seq"]
+                    elif pkt["cmd_type"] == CMD_GRIPPER:
+                        if new_gripper is not None:
+                            skipped += 1
+                        new_gripper = pkt
+                        latest_seq = pkt["seq"]
+
+                # 沒有新目標時沿用舊的，不清掉
+                if new_joint is not None:
+                    target_joint = new_joint
+                    adopted += 1
+                if new_gripper is not None:
+                    target_gripper = new_gripper
+                    adopted += 1
+                if new_joint is None and new_gripper is None:
+                    idle_cycles += 1
+
+                # ---- 每秒摘要（C-50：有額外 I/O 的週期加旗標，統計時排除）----
+                did_summary = 0
+                if next_deadline >= next_summary:
+                    line = f"週期 {cycles}, 最長間隔 {max_gap_ns / 1e6:.2f} ms, 超時 {overruns}"
+                    line += f" | 收到 {received}, 錯誤 {errors}, 壞包 {bad}"
+                    line += f", 採用 {adopted}, 跳過 {skipped}, 無新包週期 {idle_cycles}"
+                    line += f" | 最新 seq {latest_seq}"
+                    if errors > 0:
+                        line += f" | {last_error}"
                     print(line)
+                    did_summary = 1
+                    cycles = max_gap_ns = overruns = 0
+                    received = errors = bad = adopted = skipped = idle_cycles = 0
+                    while next_summary <= next_deadline:    # 卡住超過一秒時，跳過錯過的那幾行
+                        next_summary += SUMMARY_NS
+
+                work_end = time.perf_counter_ns()
+
+                # ---- 絕對喚醒點 + resync（實驗 2 的寫法 C）----
+                remaining = next_deadline - time.perf_counter_ns()
+                if remaining > 0:
+                    time.sleep(remaining / 1e9)             # sleep 吃秒
+                else:
+                    overruns += 1
+                    next_deadline = time.perf_counter_ns()  # 放棄錯過的週期，從現在重新起算
+                next_deadline += PERIOD_NS                  # 從上一個 deadline 推，不是從 now 推
+                sleep_ns = time.perf_counter_ns() - work_end
+
+                if n < MEASURE_CYCLES:
+                    buf_start[n] = t_start
+                    buf_work[n] = work_end - t_start
+                    buf_sleep[n] = sleep_ns
+                    buf_summary[n] = did_summary
+                    n += 1                                  # 最後才加：中途 Ctrl+C 不會留下寫一半的週期
 
     except KeyboardInterrupt:
         print("已停止")
+
+    # ---- 量測結果（迴圈外，跑完才算）----
+    # 殘差[i] = (t_start[i+1] - t_start[i]) - work[i] - sleep[i]，定義同 week13.md
+    # 及格線（12/03 底噪）：p50 0.065 ms ／ p99 ≤ 0.195 ms ／ max 0.91 ms ／ 漏拍 0
+    residuals = []
+    excluded = 0
+    for i in range(n - 1):              # 最後一個週期沒有下一個 t_start，算不出殘差
+        if buf_summary[i] == 1:
+            excluded += 1
+            continue
+        residuals.append(buf_start[i + 1] - buf_start[i] - buf_work[i] - buf_sleep[i])
+    residuals.sort()
+
+    m = len(residuals)
+    if m == 0:
+        print("週期數不足，沒有殘差可算")
+    else:
+        p50 = residuals[m * 50 // 100]
+        p99 = residuals[m * 99 // 100]
+        misses = sum(1 for r in residuals if r > MISS_NS)
+        print(f"殘差（{m} 筆，排除 {excluded}）：p50 {p50 / 1e6:.3f} ms, p99 {p99 / 1e6:.3f} ms"
+              f", max {residuals[-1] / 1e6:.3f} ms, 排程型漏拍 {misses} 次")
