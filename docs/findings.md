@@ -115,6 +115,8 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | F-89 | `SOFollowerConfig.disable_torque_on_disconnect` 預設 True：控制層結束時關扭矩、手臂垮下，與 §6.3「保持不斷電」相反；第 5 步設 False | week16 |
 | F-90 | 讀取期間迴圈阻塞，急停最壞延遲 = 一次讀取的最壞耗時：成功 retries × timeout（預設 100 ms）、失敗 (retries + 1) × timeout（150 ms） | week16 |
 | F-91 | wrist_roll 行程 0–4095，上電時的 Goal = 0 是合法值，V-29 的「被校正下限擋住」對它不成立；開扭矩前必須先把 Goal 寫成目前位置 | week16 |
+| F-92 | `seq` 基準只有一個：兩個發送端各自從 1 數時，序號較小的一方會一直被判 `STALE`，而另一方持續重置 watchdog，基準永遠不清——從第二個來源送的 `ESTOP` 等於無效 | week16 |
+| F-93 | `bus.connect()` 之後不能再呼叫 `follower.connect()`（`DeviceAlreadyConnectedError`），所以「開扭矩前寫 Goal」要自己展開 `connect()` 的步驟；receiver 因此依賴 LeRobot 0.6.2 的 `connect()` 內部順序 | week16 |
 
 ---
 

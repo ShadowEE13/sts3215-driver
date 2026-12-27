@@ -389,6 +389,28 @@ wrist_roll 為什麼沒有例外）。第一次 connect 時手放在電源開關
 - `inject.py` 的 warm-up 全送 0°、情境 1 送 999°；`sender_demo.py` 送 J4 −45°。兩支都**只能對假手臂跑**
 - 真手臂的測試以啟動時讀回的角度為基準，單軸、小角度
 
+### 9.8　F-92　兩個發送端時，後來的那一方全被判 `STALE`
+
+Python 對話寫實驗室程序時發現。`seq` 基準只有一個（§2.5 第 5 項、§6.2）。開兩個終端機、
+各自從 1 開始數時，序號較小的一方每一包都是 `STALE`，不重置 watchdog；另一方持續送、持續
+重置 watchdog，所以基準永遠不會因逾時而清除。**從第二個終端機送的 `ESTOP` 等於沒送。**
+
+- **12/28 的對策**：實驗室所有腳本改以牆鐘毫秒當 `seq`，各終端機的序號因此在同一條軸上遞增
+- **規格面**：`interface-spec.md` 現行規則只容許單一發送端。這直接連到 `open-questions.md`
+  問題 16（急停誰能按）：只要不只一個節點能送 `ESTOP`，就要先改 §6.2。可能的方向：
+  規格明定單一來源、其他節點經橋接轉送；或 `ESTOP` 不受第 5 項限制（重送舊的 `ESTOP`
+  頂多多停一次，方向是安全的；`RESUME` 不能比照）；或依來源分別維持基準。**影響 B，待本人決定，
+  下學期 B 接上前定案**
+
+### 9.9　F-93　「開扭矩前寫 Goal」要自己展開 `connect()`
+
+`bus.connect()` 之後不能再呼叫 `follower.connect()`，會丟 `DeviceAlreadyConnectedError`。
+F-91 要求開扭矩前先寫 Goal，而開扭矩發生在 `follower.connect()` 裡面，所以第 5 步的後端
+自己走一遍 `connect()` 的內容：`bus.connect()` → Goal = Present → 校正檢查 → `configure()`。
+
+代價是 receiver 依賴 LeRobot 0.6.2 的 `connect()` 內部順序。LeRobot 改版時，
+先跑 `tools/probe_lerobot.py`，再對照 `LeRobot-notes.md` 的 connect 順序重新核對這一段。
+
 ---
 
 ## 附：本週編號
@@ -406,6 +428,8 @@ wrist_roll 為什麼沒有例外）。第一次 connect 時手放在電源開關
 **F-89**　`disable_torque_on_disconnect` 預設 True，結束時手臂垮下；第 5 步設 False（§9.4）
 **F-90**　急停最壞延遲 = 一次讀取的最壞耗時，預設 100／150 ms（§9.5）
 **F-91**　wrist_roll 的 0 是合法值，上電的 Goal = 0 擋不住；開扭矩前先寫 Goal（§9.6）
+**F-92**　單一 `seq` 基準下，兩個發送端時後來的一方全被判 `STALE`，第二來源的 `ESTOP` 無效（§9.8）
+**F-93**　開扭矩前寫 Goal 要自己展開 `connect()`，receiver 因此依賴 LeRobot 0.6.2 的內部順序（§9.9）
 **V-39 結案**：行程中點 = 0° 成立，常數為 4095（§9.2）
 
 **C-52**　最後一場定在 12/28 下午，只做 V-35 與第 5 步；V-30、V-37、≥ 30 分鐘連續遙控移至下學期（§8）
