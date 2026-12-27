@@ -286,7 +286,7 @@ latency timer 的 A/B 對照若仍要做，需另找一塊 FTDI 轉接板當對�
 - pyctrl 第 1–3 步：UDP 收包、封包解析與 §2.5 驗證、固定 100 Hz 主迴圈與抽乾佇列（`e3c8324`）
 - pyctrl 第 4 步：安全層、假手臂、49201 回應埠（`2af5a11`）；`inject.py` 必做情境全過，V-38 結案
 - 三次 meeting：10/06（W5）、11/05（W9）、11/25（W12），講稿與素材存於 `ppt/`
-- F-01～F-85、C-01～C-52、V-01～V-39，索引見 `findings.md`、`verification-list.md`
+- F-01～F-91、C-01～C-52、V-01～V-39，索引見 `findings.md`、`verification-list.md`
 
 **進行中**
 - 12/28 整學期報告（含第 4 步現場展示）

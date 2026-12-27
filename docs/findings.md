@@ -109,6 +109,12 @@ F 與 C 的編號原本散在八篇 lab log 裡，沒有任何一處可以一眼
 | F-83 | 同週期 `[JOINT, ESTOP]`：先被收下的 `JOINT` 會在週期結束時蓋掉 `ESTOP` 設的保持位置（F-80 的反方向）；`ESTOP` 須作廢同週期已收下的目標（interface-spec v1.8 §6.4） | week16 |
 | F-84 | Python 3.12 下 Ctrl+C 落在 `except` 與 `break` 之間時外層接不到、`with` 不收尾（100 Hz 約 0.8%）；改用 signal 旗標。第 5 步的收尾依賴它 | week16 |
 | F-85 | 回應包只帶狀態碼，看不到 watchdog 與手臂位置；`inject.py` 12/08 版情境 1、2、4 的 watchdog 項因此從未被判定。watchdog 以 seq 探針間接判定，位置只能看摘要 | week16 |
+| F-86 | 假手臂的 `JOINT_LIMITS` 取自 11/24 快照，follower 已於 12/03 重新校正；舊的每軸半行程都比新的小（偏保守、無立即危險），真手臂後端改由 `bus.calibration` 計算 | week16 |
+| F-87 | LeRobot DEGREES 模式：角度 = (raw − mid) × 360 / **4095**，mid 為行程中點；送出時不夾限，軟體限位只有安全層。夾爪為 RANGE_0_100。V-39 因此成立 | week16 |
+| F-88 | 關節 0° 對應的物理姿勢隨每次校正改變（homing offset 與行程中點都重寫）；影響問題 15 的座標系定義 | week16 |
+| F-89 | `SOFollowerConfig.disable_torque_on_disconnect` 預設 True：控制層結束時關扭矩、手臂垮下，與 §6.3「保持不斷電」相反；第 5 步設 False | week16 |
+| F-90 | 讀取期間迴圈阻塞，急停最壞延遲 = 一次讀取的最壞耗時：成功 retries × timeout（預設 100 ms）、失敗 (retries + 1) × timeout（150 ms） | week16 |
+| F-91 | wrist_roll 行程 0–4095，上電時的 Goal = 0 是合法值，V-29 的「被校正下限擋住」對它不成立；開扭矩前必須先把 Goal 寫成目前位置 | week16 |
 
 ---
 
